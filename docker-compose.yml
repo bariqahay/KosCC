@@ -1,0 +1,98 @@
+services:
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    container_name: boarding-house-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: boarding_house_db
+      MYSQL_USER: boarding_user
+      MYSQL_PASSWORD: boarding_pass123
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+      interval: 10s
+    networks:
+      - boarding-network
+
+  # MongoDB
+  mongodb:
+    image: mongo:4.2
+    container_name: boarding-house-mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: admin123
+      MONGO_INITDB_DATABASE: boarding_house_logs
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongo localhost:27017/test --quiet
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - boarding-network
+
+  # Backend API Server
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: boarding-house-backend
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_USER: boarding_user
+      MYSQL_PASSWORD: boarding_pass123
+      MYSQL_DATABASE: boarding_house_db
+      MONGODB_URI: mongodb://admin:admin123@mongodb:27017/boarding_house_logs?authSource=admin
+      JWT_SECRET: ${JWT_SECRET:-your-secret-key-change-in-production}
+      JWT_EXPIRE: 7d
+    ports:
+      - "5000:5000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    networks:
+      - boarding-network
+    restart: unless-stopped
+
+  # Frontend Application
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: http://localhost:5000/api
+    container_name: boarding-house-frontend
+    ports:
+      - "3002:3000"
+    depends_on:
+      - backend
+    networks:
+      - boarding-network
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
+    driver: local
+  mongodb_data:
+    driver: local
+
+networks:
+  boarding-network:
+    driver: bridge
